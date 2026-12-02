@@ -1169,3 +1169,18 @@ $("shareFile").onclick = async () => {
 
 resize();
 demo();
+
+const panelTabs = document.querySelectorAll(".mobile-tabs button");
+for (const tab of panelTabs) {
+  tab.onclick = () => {
+    for (const button of panelTabs) {
+      const selected = button === tab;
+      button.setAttribute("aria-pressed", String(selected));
+      $(button.getAttribute("aria-controls")).classList.toggle(
+        "selected-panel",
+        selected,
+      );
+    }
+    document.querySelector(".panel").scrollTop = 0;
+  };
+}
