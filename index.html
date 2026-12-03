@@ -72,169 +72,209 @@
       </div>
       <aside class="panel">
         <section id="mask" class="selected-panel">
-          <h2>01 / 车牌定位</h2>
-          <div class="shape-tools" role="group" aria-label="色块编辑模式">
-            <button data-tool="resize" title="固定对角，等比例缩放">
-              等比缩放
+          <h2>
+            <button
+              class="panel-toggle"
+              aria-expanded="true"
+              aria-controls="mask-settings"
+            >
+              01 / 车牌定位
             </button>
-            <button data-tool="edit" class="active" title="单独拖动角点">
-              四角编辑
-            </button>
+          </h2>
+          <div id="mask-settings" class="panel-content">
+            <div class="shape-tools" role="group" aria-label="色块编辑模式">
+              <button data-tool="resize" title="固定对角，等比例缩放">
+                等比缩放
+              </button>
+              <button data-tool="edit" class="active" title="单独拖动角点">
+                四角编辑
+              </button>
+            </div>
+            <button class="primary full" id="detect">自动识别绿色车牌</button>
+            <div class="status" id="status" aria-live="polite"></div>
+            <div class="mask-list" id="masks"></div>
+            <div class="split">
+              <button id="add2">新增色块</button>
+              <button class="danger" id="remove">删除选中</button>
+            </div>
+            <p class="sub">
+              自动识别失败时可手动新增；请确认所有号码都已被覆盖。
+            </p>
           </div>
-          <button class="primary full" id="detect">自动识别绿色车牌</button>
-          <div class="status" id="status" aria-live="polite"></div>
-          <div class="mask-list" id="masks"></div>
-          <div class="split">
-            <button id="add2">新增色块</button>
-            <button class="danger" id="remove">删除选中</button>
-          </div>
-          <p class="sub">
-            自动识别失败时可手动新增；请确认所有号码都已被覆盖。
-          </p>
         </section>
         <section id="color-panel">
-          <h2>02 / 车身颜色</h2>
-          <div class="split">
-            <button id="autoColor">自动取色</button>
-            <button id="pick">吸管</button>
-          </div>
-          <div class="field">
-            <label for="color">主颜色</label>
-            <input type="color" id="color" value="#909ca8" />
-            <input
-              class="hex"
-              id="hex"
-              value="#909CA8"
-              maxlength="7"
-              aria-label="主颜色 HEX"
-            />
-          </div>
-          <div class="swatches" id="swatches"></div>
-          <div class="field">
-            <label for="style">填充样式</label>
-            <select id="style">
-              <option value="solid">纯色</option>
-              <option value="gradient">渐变</option>
-            </select>
-          </div>
-          <div id="gradOptions" hidden>
-            <div class="field">
-              <label for="color2">末端颜色</label>
-              <input type="color" id="color2" value="#707b85" />
-              <input
-                class="hex"
-                id="hex2"
-                value="#707B85"
-                maxlength="7"
-                aria-label="末端颜色 HEX"
-              />
+          <h2>
+            <button
+              class="panel-toggle"
+              aria-expanded="true"
+              aria-controls="color-panel-settings"
+            >
+              02 / 车身颜色
+            </button>
+          </h2>
+          <div id="color-panel-settings" class="panel-content">
+            <div class="split">
+              <button id="autoColor">自动取色</button>
+              <button id="pick">吸管</button>
             </div>
             <div class="field">
-              <label for="dir">渐变方向</label>
-              <select id="dir">
-                <option value="horizontal">左右</option>
-                <option value="vertical">上下</option>
+              <label for="color">主颜色</label>
+              <input type="color" id="color" value="#909ca8" />
+              <input
+                class="hex"
+                id="hex"
+                value="#909CA8"
+                maxlength="7"
+                aria-label="主颜色 HEX"
+              />
+            </div>
+            <div class="swatches" id="swatches"></div>
+            <div class="field">
+              <label for="style">填充样式</label>
+              <select id="style">
+                <option value="solid">纯色</option>
+                <option value="gradient">渐变</option>
               </select>
+            </div>
+            <div id="gradOptions" hidden>
+              <div class="field">
+                <label for="color2">末端颜色</label>
+                <input type="color" id="color2" value="#707b85" />
+                <input
+                  class="hex"
+                  id="hex2"
+                  value="#707B85"
+                  maxlength="7"
+                  aria-label="末端颜色 HEX"
+                />
+              </div>
+              <div class="field">
+                <label for="dir">渐变方向</label>
+                <select id="dir">
+                  <option value="horizontal">左右</option>
+                  <option value="vertical">上下</option>
+                </select>
+              </div>
             </div>
           </div>
         </section>
         <section id="detail">
-          <h2>03 / 精细调整</h2>
-          <div class="field">
-            <label for="snap">直角磁吸（90°）</label>
-            <input id="snap" type="checkbox" checked />
+          <h2>
+            <button
+              class="panel-toggle"
+              aria-expanded="true"
+              aria-controls="detail-settings"
+            >
+              03 / 精细调整
+            </button>
+          </h2>
+          <div id="detail-settings" class="panel-content">
+            <div class="field">
+              <label for="snap">直角磁吸（90°）</label>
+              <input id="snap" type="checkbox" checked />
+            </div>
+            <div id="snapNote" class="snap-note" aria-live="polite">
+              接近直角时吸附；透视调整可关闭。
+            </div>
+            <div class="field">
+              <label for="padding">
+                边缘扩展
+                <span id="padLabel">3</span>
+                px
+              </label>
+              <input
+                type="range"
+                id="padding"
+                min="0"
+                max="40"
+                step="1"
+                value="3"
+              />
+            </div>
+            <div class="field">
+              <label for="edgeMode">边缘形态</label>
+              <select id="edgeMode">
+                <option value="hard">硬边</option>
+                <option value="gaussian">高斯模糊</option>
+              </select>
+            </div>
+            <div id="featherRow" class="field" hidden>
+              <label for="feather">
+                模糊范围
+                <span id="featherLabel">12</span>
+                px
+              </label>
+              <input
+                type="range"
+                id="feather"
+                min="1"
+                max="80"
+                step="1"
+                value="12"
+              />
+            </div>
+            <div class="field">
+              <label for="magnify">角点放大镜</label>
+              <select id="magnify">
+                <option value="0">关闭</option>
+                <option value="2">2×</option>
+                <option value="4" selected>4×</option>
+                <option value="8">8×</option>
+              </select>
+            </div>
+            <div class="split">
+              <button id="resetShape">重置选中形状</button>
+              <button id="center">聚焦色块</button>
+            </div>
+            <p class="sub">
+              等比缩放：固定对角并保持形状。四角编辑：独立调整角点。双指缩放照片，拖动色块内部移动位置。
+            </p>
           </div>
-          <div id="snapNote" class="snap-note" aria-live="polite">
-            接近直角时吸附；透视调整可关闭。
-          </div>
-          <div class="field">
-            <label for="padding">
-              边缘扩展
-              <span id="padLabel">3</span>
-              px
-            </label>
-            <input
-              type="range"
-              id="padding"
-              min="0"
-              max="40"
-              step="1"
-              value="3"
-            />
-          </div>
-          <div class="field">
-            <label for="edgeMode">边缘形态</label>
-            <select id="edgeMode">
-              <option value="hard">硬边</option>
-              <option value="gaussian">高斯模糊</option>
-            </select>
-          </div>
-          <div id="featherRow" class="field" hidden>
-            <label for="feather">
-              模糊范围
-              <span id="featherLabel">12</span>
-              px
-            </label>
-            <input
-              type="range"
-              id="feather"
-              min="1"
-              max="80"
-              step="1"
-              value="12"
-            />
-          </div>
-          <div class="field">
-            <label for="magnify">角点放大镜</label>
-            <select id="magnify">
-              <option value="0">关闭</option>
-              <option value="2">2×</option>
-              <option value="4" selected>4×</option>
-              <option value="8">8×</option>
-            </select>
-          </div>
-          <div class="split">
-            <button id="resetShape">重置选中形状</button>
-            <button id="center">聚焦色块</button>
-          </div>
-          <p class="sub">
-            等比缩放：固定对角并保持形状。四角编辑：独立调整角点。双指缩放照片，拖动色块内部移动位置。
-          </p>
         </section>
         <section id="output">
-          <h2>04 / 导出照片</h2>
-          <div class="field">
-            <label for="format">格式</label>
-            <select id="format">
-              <option value="image/jpeg">JPEG</option>
-              <option value="image/png">PNG</option>
-            </select>
+          <h2>
+            <button
+              class="panel-toggle"
+              aria-expanded="true"
+              aria-controls="output-settings"
+            >
+              04 / 导出照片
+            </button>
+          </h2>
+          <div id="output-settings" class="panel-content">
+            <div class="field">
+              <label for="format">格式</label>
+              <select id="format">
+                <option value="image/jpeg">JPEG</option>
+                <option value="image/png">PNG</option>
+              </select>
+            </div>
+            <div class="field" id="qualityRow">
+              <label for="quality">
+                质量
+                <span id="qualityLabel">95%</span>
+              </label>
+              <input id="quality" type="range" min="60" max="100" value="95" />
+            </div>
+            <div class="field">
+              <label for="exportSize">输出尺寸</label>
+              <select id="exportSize">
+                <option value="0">原始尺寸</option>
+                <option value="4096">长边 ≤ 4096</option>
+                <option value="2560">长边 ≤ 2560</option>
+              </select>
+            </div>
+            <button class="primary full" id="export">生成成片</button>
+            <div id="exportActions" class="export-actions" hidden>
+              <a id="downloadFile" download>下载文件</a>
+              <a id="openFile" target="_blank" rel="noopener">打开图片</a>
+              <button id="shareFile" hidden>分享 / 存储</button>
+            </div>
+            <img id="savePreview" alt="已导出成片，可长按保存" />
+            <p class="sub" id="exportStatus">
+              不上传照片，导出不保留原始 EXIF / GPS。
+            </p>
           </div>
-          <div class="field" id="qualityRow">
-            <label for="quality">
-              质量
-              <span id="qualityLabel">95%</span>
-            </label>
-            <input id="quality" type="range" min="60" max="100" value="95" />
-          </div>
-          <div class="field">
-            <label for="exportSize">输出尺寸</label>
-            <select id="exportSize">
-              <option value="0">原始尺寸</option>
-              <option value="4096">长边 ≤ 4096</option>
-              <option value="2560">长边 ≤ 2560</option>
-            </select>
-          </div>
-          <button class="primary full" id="export">生成成片</button>
-          <div id="exportActions" class="export-actions" hidden>
-            <a id="downloadFile" download>下载文件</a>
-            <a id="openFile" target="_blank" rel="noopener">打开图片</a>
-            <button id="shareFile" hidden>分享 / 存储</button>
-          </div>
-          <img id="savePreview" alt="已导出成片，可长按保存" />
-          <p class="sub" id="exportStatus">
-            不上传照片，导出不保留原始 EXIF / GPS。
-          </p>
         </section>
       </aside>
       <nav class="mobile-tabs" aria-label="编辑工具">

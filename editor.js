@@ -1184,3 +1184,10 @@ for (const tab of panelTabs) {
     document.querySelector(".panel").scrollTop = 0;
   };
 }
+
+for (const toggle of document.querySelectorAll(".panel-toggle")) {
+  toggle.onclick = () => {
+    const expanded = toggle.getAttribute("aria-expanded") === "true";
+    toggle.setAttribute("aria-expanded", String(!expanded));
+  };
+}

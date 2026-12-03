@@ -435,6 +435,38 @@ label {
   display: none;
 }
 
+.panel h2 {
+  margin: 0;
+}
+.panel-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 5px 2px;
+  background: transparent;
+  border: 0;
+  font-weight: inherit;
+}
+.panel-toggle::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  margin-right: 5px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg);
+}
+.panel-toggle[aria-expanded="false"]::after {
+  transform: rotate(-45deg);
+}
+.panel-content {
+  padding-top: 6px;
+}
+.panel h2:has(.panel-toggle[aria-expanded="false"]) + .panel-content {
+  display: none;
+}
+
 @media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
   body {
     height: 100vh;
@@ -545,6 +577,11 @@ label {
     display: none;
     border: 0;
     padding: 0;
+  }
+  .panel h2:has(.panel-toggle[aria-expanded="false"]) + .panel-content,
+  .panel-content {
+    display: block;
+    padding-top: 0;
   }
   .panel section.selected-panel {
     display: block;
