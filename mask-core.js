@@ -237,7 +237,7 @@ const PlateMask = (() => {
     let k = q.reduce((j, a, i) => (a[0] + a[1] < q[j][0] + q[j][1] ? i : j), 0);
     return q.slice(k).concat(q.slice(0, k));
   }
-  function recoverPlateEdges(q, hp, a, r) {
+  function recoverPlateEdges(q, hp, a) {
     let { w, h, d } = a,
       short = Math.min(
         (Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]) +
@@ -262,59 +262,68 @@ const PlateMask = (() => {
         dy = b[1] - p[1],
         n = Math.hypot(dx, dy) || 1,
         normal = [dy / n, -dx / n];
-      let support = Math.max(
-        0,
-        ...hp.map((v) => (v[0] - p[0]) * normal[0] + (v[1] - p[1]) * normal[1]),
-      );
-      return { p, dx, dy, n, normal, support, extra: 0 };
+      return { p, dx, dy, n, normal, extra: 0 };
     });
-    for (let l of lines) {
-      let { p, dx, dy, n, normal, support } = l,
-        long = n > short * 1.45,
-        upper = long && normal[1] < -0.25,
-        maxSearch = Math.min(
-          100,
-          Math.max(3, Math.ceil(short * (upper ? 0.65 : long ? 0.36 : 0.65))),
-        ),
-        step = Math.max(1, Math.round(short * 0.018)),
-        best = { score: 0, off: 0 };
-      for (let off = 0; off <= maxSearch; off += step) {
-        let contrasts = [],
-          pale = 0,
-          valid = 0,
-          delta = Math.max(1, Math.min(3, short * 0.035));
-        for (let j = 1; j <= 17; j++) {
-          let t = 0.1 + (j * 0.8) / 18,
-            x = p[0] + dx * t + normal[0] * (support + off),
-            y = p[1] + dy * t + normal[1] * (support + off),
-            inside = pixel(x - normal[0] * delta, y - normal[1] * delta),
-            outside = pixel(x + normal[0] * delta, y + normal[1] * delta);
-          if (!inside || !outside) continue;
-          valid++;
-          let diff = Math.hypot(...inside.map((v, k) => v - outside[k]));
-          contrasts.push(diff);
-          let [R, G, B] = inside;
-          if (G >= R - 13 && G >= B - 16 && Math.max(R, G, B) > 100) pale++;
+    for (const line of lines) {
+      const { p, dx, dy, n, normal } = line;
+      const probe = Math.max(1, Math.min(3, short * 0.035));
+      const longEdge = n > short * 1.5;
+      const reach = Math.min(70, Math.max(3, short * 0.32));
+      const step = Math.max(1, Math.round(short / 50));
+      let bestScore = 0;
+      // A fragmented corner can tilt a hull side. Fit each border against the
+      // original pixels, allowing its endpoints to move by different amounts.
+      for (const tilt of [0, -0.06, 0.06, -0.12, 0.12, -0.24, 0.24]) {
+        for (
+          let off = longEdge ? -Math.ceil(reach / 2) : -step;
+          off <= reach;
+          off += step
+        ) {
+          const contrasts = [];
+          for (let j = 1; j <= 15; j++) {
+            const t = j / 16;
+            const shift = off + (t - 0.5) * n * tilt;
+            const x = p[0] + dx * t + normal[0] * shift;
+            const y = p[1] + dy * t + normal[1] * shift;
+            const inside = pixel(x - normal[0] * probe, y - normal[1] * probe);
+            const outside = pixel(x + normal[0] * probe, y + normal[1] * probe);
+            if (!inside || !outside) continue;
+            const tint = inside[1] - inside[0];
+            const tintDrop = tint - (outside[1] - outside[0]);
+            const contrast = Math.hypot(
+              ...inside.map((v, k) => v - outside[k]),
+            );
+            contrasts.push(
+              longEdge
+                ? contrast * (tint >= 0 ? 1 : 0.35) + clamp(tintDrop, -40, 40)
+                : contrast,
+            );
+          }
+          if (contrasts.length < 12) continue;
+          const score =
+            med(contrasts) - Math.abs(off) * 2 - Math.abs(tilt) * 16;
+          if (score <= Math.max(15, bestScore)) continue;
+          bestScore = score;
+          line.p = [
+            p[0] - (normal[0] * n * tilt) / 2,
+            p[1] - (normal[1] * n * tilt) / 2,
+          ];
+          line.dx = dx + normal[0] * n * tilt;
+          line.dy = dy + normal[1] * n * tilt;
+          line.extra = off;
         }
-        if (valid < 12) continue;
-        let m = med(contrasts),
-          coherence = contrasts.filter((x) => x >= 18).length / valid;
-        if (
-          m < 16 ||
-          coherence < 0.58 ||
-          (pale / valid < 0.45 && (coherence < 0.82 || m < 30))
-        )
-          continue;
-        let score =
-          m * coherence * (0.65 + (0.35 * pale) / valid) -
-          (off / Math.max(1, short)) * 30;
-        if (score > best.score) best = { score, off };
       }
-      let fallback = upper ? Math.min(short * 0.11, 12) : short * 0.025;
-      l.extra =
-        support +
-        Math.max(best.score > 9 ? best.off : 0, fallback) +
-        Math.max(1, r * 0.7);
+      if (!bestScore) {
+        line.extra = Math.min(
+          reach,
+          Math.max(
+            0,
+            ...hp.map(
+              (v) => (v[0] - p[0]) * normal[0] + (v[1] - p[1]) * normal[1],
+            ),
+          ),
+        );
+      }
     }
     let out = lines.map((b, i) => {
       let a = lines[(i + 3) % 4],
@@ -329,7 +338,7 @@ const PlateMask = (() => {
       ? out
       : expanded(q, Math.max(2, short * 0.1));
   }
-  function detectCandidates(a) {
+  function detectQuad(a) {
     const { w, h, d } = a,
       N = w * h,
       raw = new Uint8Array(N);
@@ -341,6 +350,12 @@ const PlateMask = (() => {
         max = Math.max(r, g, b),
         min = Math.min(r, g, b),
         delta = max - min;
+      // Night lighting can leave the plate almost gray, with a small green bias.
+      if (g >= 85 && g >= r + 3 && g >= b - 8 && delta <= 32) {
+        raw[i] = 1;
+        greens++;
+        continue;
+      }
       if (
         g < 65 ||
         delta < 13 ||
@@ -361,7 +376,7 @@ const PlateMask = (() => {
         greens++;
       }
     }
-    if (greens < 20) return [];
+    if (greens < 20) return null;
     let base = clamp(Math.round(Math.max(w, h) / 420), 1, 5),
       radii = [...new Set([base, base * 3, base * 6, base * 12])],
       queue = new Int32Array(N),
@@ -436,29 +451,45 @@ const PlateMask = (() => {
             (edge[1] + edge[3]) / (edge[0] + edge[2]),
           ),
           fill = nraw / Math.max(ar, 1);
-        if (ratio < 1.05 || ratio > 7.5 || fill < 0.15) continue;
+        const oppositeBalance =
+          (Math.min(edge[0], edge[2]) / Math.max(edge[0], edge[2])) *
+          (Math.min(edge[1], edge[3]) / Math.max(edge[1], edge[3]));
+        const rectangularity =
+          (4 * ar) / ((edge[0] + edge[2]) * (edge[1] + edge[3]));
+        if (
+          ratio < 1.6 ||
+          ratio > 6 ||
+          fill < 0.2 ||
+          rectangularity < 0.78 ||
+          oppositeBalance < 0.42
+        )
+          continue;
         // Prefer coherent long plate shapes and actual green support rather than a
         // tiny, dense green fragment. Penalize large synthetic bridges.
         let score =
           (3 * ar) / ha +
           1.7 * Math.min(tail / ha, 1) +
           1.9 * Math.exp(-Math.abs(Math.log(ratio / 2.9))) +
-          0.5 * Math.log1p(nraw / 40) +
+          0.45 * Math.min(3, Math.log1p(nraw / 40)) +
+          2 * Math.log(oppositeBalance) +
+          Math.log(rectangularity) +
           0.45 * Math.min(1, fill / 0.55) -
           0.5 * Math.max(0, 0.32 - fill) -
           0.18 * Math.log2(r / base);
-        candidates.push({ q, hp, score, r, nraw, ar });
+        candidates.push({ q, hp, score });
       }
     }
     candidates.sort((a, b) => b.score - a.score);
-    let res = [];
+
     for (let c of candidates.slice(0, 18)) {
-      let qp = recoverPlateEdges(c.q, c.hp, a, Math.min(c.r, base * 2)).map(
-        (p) => [clamp(p[0] / w, 0, 1), clamp(p[1] / h, 0, 1)],
-      );
-      if (convex(qp)) res.push({ q: qp, score: c.score });
+      if (c.score < 5.6) break;
+      let qp = recoverPlateEdges(c.q, c.hp, a).map((p) => [
+        clamp(p[0] / w, 0, 1),
+        clamp(p[1] / h, 0, 1),
+      ]);
+      if (convex(qp)) return qp;
     }
-    return res.sort((a, b) => b.score - a.score);
+    return null;
   }
 
   function newMask(q, sampler, W, H, id, source = "manual") {
@@ -484,9 +515,8 @@ const PlateMask = (() => {
   }
 
   function detectMask(sampler, width = sampler.w, height = sampler.h, id = 1) {
-    const [best] = detectCandidates(sampler);
-    if (!best || best.score < 5.6) return null;
-    return newMask(best.q, sampler, width, height, id, "auto");
+    const quad = detectQuad(sampler);
+    return quad ? newMask(quad, sampler, width, height, id, "auto") : null;
   }
 
   return {
