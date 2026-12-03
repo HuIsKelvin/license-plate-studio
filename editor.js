@@ -50,8 +50,7 @@ let img = null,
   activeImageURL = null,
   exporting = false,
   exportURL = null,
-  exportBlob = null,
-  exportFilename = null,
+  shareData = null,
   exportEpoch = 0,
   snapHit = false;
 const status = (t, w = false) => {
@@ -990,8 +989,7 @@ function clearExport() {
     URL.revokeObjectURL(exportURL);
     exportURL = null;
   }
-  exportBlob = null;
-  exportFilename = null;
+  shareData = null;
   $("exportActions").hidden = true;
   $("savePreview").removeAttribute("src");
   $("savePreview").classList.remove("visible");
@@ -1115,8 +1113,7 @@ $("export").onclick = async () => {
     );
     if (epoch !== exportEpoch) return;
     let { blob, ow, oh } = result;
-    exportBlob = blob;
-    exportFilename =
+    const exportFilename =
       base + "-masked." + (blob.type === "image/png" ? "png" : "jpg");
     exportURL = URL.createObjectURL(blob);
     let a = $("downloadFile");
@@ -1126,16 +1123,26 @@ $("export").onclick = async () => {
     $("savePreview").src = exportURL;
     $("savePreview").classList.add("visible");
     $("exportActions").hidden = false;
-    let share = $("shareFile");
-    try {
-      let f = new File([blob], exportFilename, { type: blob.type });
-      share.hidden = !(
-        navigator.share &&
-        (!navigator.canShare || navigator.canShare({ files: [f] }))
-      );
-    } catch (e) {
-      share.hidden = true;
+    const mobile =
+      matchMedia("(pointer: coarse)").matches ||
+      /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ||
+      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    if (navigator.share && navigator.canShare) {
+      try {
+        const data = {
+          files: [new File([blob], exportFilename, { type: blob.type })],
+        };
+        if (navigator.canShare(data)) shareData = data;
+      } catch {
+        // The exported image remains available through its object URL.
+      }
     }
+    const share = $("shareFile");
+    share.hidden = !shareData;
+    share.textContent = mobile ? "保存到相册" : "分享 / 存储";
+    share.classList.toggle("primary", mobile);
+    a.hidden = mobile;
+    $("openFile").textContent = mobile ? "打开图片长按保存" : "打开图片";
     $("exportStatus").textContent =
       "已生成 " +
       ow +
@@ -1143,7 +1150,11 @@ $("export").onclick = async () => {
       oh +
       " px · " +
       (blob.size / 1048576).toFixed(2) +
-      " MB。点击下载、分享，或打开图片后长按保存。";
+      (mobile
+        ? shareData
+          ? " MB。点「保存到相册」，在系统菜单中选择「存储图像」或相应的保存选项。"
+          : " MB。打开图片后长按，选择保存到相册。"
+        : " MB。可下载文件或打开图片。");
   } catch (e) {
     if (epoch === exportEpoch)
       $("exportStatus").textContent =
@@ -1154,16 +1165,14 @@ $("export").onclick = async () => {
   }
 };
 $("shareFile").onclick = async () => {
-  if (!exportBlob) return;
+  const data = shareData;
+  if (!data) return;
   try {
-    await navigator.share({
-      files: [
-        new File([exportBlob], exportFilename, { type: exportBlob.type }),
-      ],
-    });
-  } catch (e) {
-    if (e.name !== "AbortError")
-      $("exportStatus").textContent = "分享失败，可点击打开图片或下载文件。";
+    await navigator.share(data);
+  } catch (error) {
+    if (error.name !== "AbortError" && shareData === data)
+      $("exportStatus").textContent =
+        "系统分享暂不可用，可打开图片后长按保存。";
   }
 };
 
