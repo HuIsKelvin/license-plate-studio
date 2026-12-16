@@ -86,11 +86,15 @@
               <button data-tool="resize" title="固定对角，等比例缩放">
                 等比缩放
               </button>
-              <button data-tool="edit" class="active" title="单独拖动角点">
-                四角编辑
+              <button
+                data-tool="edit"
+                class="active"
+                title="拖角调整透视，拖边调整宽高，按住 Shift 拖角等比缩放"
+              >
+                自由调整
               </button>
             </div>
-            <button class="primary full" id="detect">自动识别绿色车牌</button>
+            <button class="primary full" id="detect">自动识别蓝牌和绿牌</button>
             <div class="status" id="status" aria-live="polite"></div>
             <div class="mask-list" id="masks"></div>
             <div class="split">
@@ -98,7 +102,7 @@
               <button class="danger" id="remove">删除选中</button>
             </div>
             <p class="sub">
-              自动识别失败时可手动新增；请确认所有号码都已被覆盖。
+              点击色块或列表可单独调整。再次识别会保留已有遮罩，漏识别时可手动新增。
             </p>
           </div>
         </section>
@@ -227,7 +231,8 @@
               <button id="center">聚焦色块</button>
             </div>
             <p class="sub">
-              等比缩放：固定对角并保持形状。四角编辑：独立调整角点。双指缩放照片，拖动色块内部移动位置。
+              自由调整时，拖角改变透视，拖边中点调整宽高。按住 Shift
+              拖角可等比缩放，按住 Alt 可暂停吸附。小色块可先点「聚焦色块」。
             </p>
           </div>
         </section>

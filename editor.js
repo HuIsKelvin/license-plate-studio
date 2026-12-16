@@ -13,7 +13,9 @@ const {
   getPixel,
   medianColor,
   sampleAround,
-  detectMask,
+  shiftMask,
+  containsCenter,
+  detectMasks,
   newMask,
 } = PlateMask;
 const $ = (id) => document.getElementById(id),
@@ -73,6 +75,21 @@ function toNorm(x, y) {
 function normalize(q) {
   return q.map((p) => [p[0] / W, p[1] / H]);
 }
+function edgeHandles(q) {
+  if (tool !== "edit") return [];
+  const handles = [];
+  for (const [i, a] of q.entries()) {
+    const b = q[(i + 1) % 4],
+      p = mid(a, b);
+    const opposite = mid(q[(i + 2) % 4], q[(i + 3) % 4]);
+    if (
+      Math.hypot(a[0] - b[0], a[1] - b[1]) >= 40 &&
+      Math.hypot(p[0] - opposite[0], p[1] - opposite[1]) >= 28
+    )
+      handles.push({ i, p });
+  }
+  return handles;
+}
 function draw() {
   if (!img || !cw || !ch) return;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -94,7 +111,17 @@ function draw() {
       ctx.setLineDash([5, 4]);
       ctx.stroke();
       ctx.setLineDash([]);
-      if (m.id === selected && (tool === "edit" || tool === "resize"))
+      if (m.id === selected && (tool === "edit" || tool === "resize")) {
+        for (const {
+          i,
+          p: [a, b],
+        } of edgeHandles(q)) {
+          ctx.fillStyle =
+            drag?.type === "edge" && drag.i === i ? "#ffd29a" : "#244b80";
+          ctx.fillRect(a - 4, b - 4, 8, 8);
+          ctx.strokeStyle = "#fff";
+          ctx.strokeRect(a - 4, b - 4, 8, 8);
+        }
         q.forEach(([a, b], i) => {
           ctx.beginPath();
           let r = i === activeCorner ? 8 : 6;
@@ -114,6 +141,7 @@ function draw() {
           ctx.lineWidth = 1.5;
           ctx.stroke();
         });
+      }
     }
   }
 }
@@ -134,13 +162,17 @@ function refresh() {
   $("masks").replaceChildren();
   masks.forEach((a, i) => {
     let b = document.createElement("button");
-    b.textContent = i + 1 + " · " + (a.source === "auto" ? "自动" : "手动");
+    b.textContent =
+      i +
+      1 +
+      " · " +
+      (a.plate === "blue" ? "蓝牌" : a.plate === "green" ? "绿牌" : "手动");
+    b.setAttribute("aria-pressed", String(a.id === selected));
     b.className = a.id === selected ? "active" : "";
     b.onclick = () => {
       selected = a.id;
-      activeCorner = -1;
+      setTool(geometryTool);
       refresh();
-      draw();
     };
     $("masks").append(b);
   });
@@ -238,8 +270,8 @@ function setTool(t) {
     b.setAttribute("aria-pressed", String(on));
   });
   $("hint").textContent = {
-    edit: "拖动任意角独立调整；拖动内部移动",
-    resize: "拖动方形角点等比缩放；拖动内部移动",
+    edit: "拖角调透视，拖边调宽高，拖内部移动",
+    resize: "拖角等比缩放，拖内部移动",
     pan: "拖动画布；双指或滚轮缩放",
     sample: "点击原图车身取色",
   }[t];
@@ -269,7 +301,7 @@ function add() {
   selected = m.id;
   setTool("resize");
   snapshot();
-  status("已新增色块，可等比缩放或切换四角编辑。");
+  status("已新增色块，可等比缩放或切换自由调整。");
 }
 let sampler = null;
 function getSampler() {
@@ -369,7 +401,7 @@ function snapCorner(q, i) {
     prev = p[(i + 3) % 4],
     next = p[(i + 1) % 4],
     opp = p[(i + 2) % 4],
-    limit = 14 / Math.max(scale(), 0.0001),
+    limit = 6 / Math.max(scale(), 0.0001),
     candidates = [];
   const dot = (a, b) => a[0] * b[0] + a[1] * b[1],
     sub = (a, b) => [a[0] - b[0], a[1] - b[1]],
@@ -471,15 +503,57 @@ function uniformResize(q, i, target) {
   );
   return convex(out) ? out : q;
 }
+function hitTest(p, e) {
+  if (tool === "pan" || clean || original)
+    return { type: "pan", cursor: "grab" };
+  if (tool === "sample") return { type: "sample", cursor: "crosshair" };
+  const n = toNorm(...p),
+    m = current();
+  const found = m && inPoly(m.q, n) ? m : masks.findLast((a) => inPoly(a.q, n));
+  if (m && (!found || found === m)) {
+    const q = m.q.map(toScreen);
+    // Reserve the center for moving, even on a tiny plate.
+    const center = mid(mid(q[0], q[2]), mid(q[1], q[3]));
+    let distance = Math.min(
+      e.pointerType === "touch" ? 22 : 12,
+      Math.hypot(center[0] - p[0], center[1] - p[1]),
+    );
+    let hit;
+    function check([x, y], i, type, cursor) {
+      const d = Math.hypot(x - p[0], y - p[1]);
+      if (d < distance) {
+        distance = d;
+        hit = { type, i, cursor, id: m.id };
+      }
+    }
+    const resize = tool === "resize" || e.shiftKey;
+    q.forEach((a, i) =>
+      check(
+        a,
+        i,
+        resize ? "resize" : "corner",
+        resize ? (i % 2 ? "nesw-resize" : "nwse-resize") : "crosshair",
+      ),
+    );
+    for (const { i, p } of edgeHandles(q))
+      check(p, i, "edge", i % 2 ? "ew-resize" : "ns-resize");
+    if (hit) return hit;
+  }
+  return found
+    ? { type: "move", cursor: "move", id: found.id }
+    : { type: "pan", cursor: "grab" };
+}
 function pointerPos(e) {
   let r = v.getBoundingClientRect();
   return [e.clientX - r.left, e.clientY - r.top];
 }
 function endDrag() {
-  if (["corner", "resize", "move"].includes(drag?.type)) snapshot();
+  const finished = drag;
   drag = null;
   snapStatus(false);
   hideLoupe();
+  if (finished?.base && finished.base !== current()?.q) snapshot();
+  draw();
 }
 v.addEventListener("pointerdown", (e) => {
   if (!img || e.button > 0) return;
@@ -499,46 +573,28 @@ v.addEventListener("pointerdown", (e) => {
     return;
   }
   if (pointers.size > 2) return;
-  if (tool === "sample") {
-    pickAt(...p);
-    return;
-  }
-  if (tool === "pan" || clean || original) {
-    drag = { type: "pan", p, tx, ty };
-    return;
-  }
-  let m = current(),
-    q = m?.q.map(toScreen),
-    hit = q?.map((a) => Math.hypot(a[0] - p[0], a[1] - p[1]));
-  if (hit && Math.min(...hit) < 25) {
-    activeCorner = hit.indexOf(Math.min(...hit));
-    drag = {
-      type: tool === "resize" ? "resize" : "corner",
-      id: m.id,
-      i: activeCorner,
-      p,
-      base: copy(m.q),
-    };
-    loupe(m.q[activeCorner]);
-    draw();
-    return;
-  }
-  let n = toNorm(...p),
-    found = [...masks].reverse().find((a) => inPoly(a.q, n));
-  if (found) {
-    selected = found.id;
-    activeCorner = -1;
-    drag = { type: "move", id: found.id, p, base: copy(found.q) };
-    refresh();
-  } else {
-    activeCorner = -1;
+  const hit = hitTest(p, e);
+  if (hit.type === "sample") return pickAt(...p);
+  activeCorner = hit.type === "corner" || hit.type === "resize" ? hit.i : -1;
+  v.style.cursor = hit.type === "pan" ? "grabbing" : hit.cursor;
+  if (hit.type === "pan") {
     drag = { type: "pan", p, tx, ty };
     draw();
+    return;
   }
+  selected = hit.id;
+  const m = current();
+  drag = { ...hit, p, base: m.q };
+  if (activeCorner !== -1) loupe(m.q[activeCorner]);
+  refresh();
 });
 v.addEventListener("pointermove", (e) => {
-  if (!pointers.has(e.pointerId)) return;
+  if (!img) return;
   let p = pointerPos(e);
+  if (!pointers.has(e.pointerId)) {
+    if (!drag) v.style.cursor = hitTest(p, e).cursor;
+    return;
+  }
   pointers.set(e.pointerId, p);
   if (pinch && pointers.size >= 2) {
     let [a, b] = [...pointers.values()],
@@ -567,7 +623,7 @@ v.addEventListener("pointermove", (e) => {
   if (!m) return;
   let dx = (p[0] - drag.p[0]) / (W * scale()),
     dy = (p[1] - drag.p[1]) / (H * scale()),
-    q = copy(drag.base);
+    q = drag.base.slice();
   if (drag.type === "resize") {
     let a = q[drag.i];
     m.q = uniformResize(q, drag.i, [a[0] + dx, a[1] + dy]);
@@ -577,28 +633,19 @@ v.addEventListener("pointermove", (e) => {
     let a = q[drag.i];
     q[drag.i] = [clamp(a[0] + dx, 0, 1), clamp(a[1] + dy, 0, 1)];
     if (convex(q)) {
-      let result = snapCorner(q, drag.i);
+      let result = e.altKey ? { q, hit: false } : snapCorner(q, drag.i);
       m.q = result.q;
       snapStatus(result.hit);
       loupe(m.q[drag.i]);
     }
   } else {
-    dx = clamp(
-      dx,
-      -Math.min(...q.map((a) => a[0])),
-      1 - Math.max(...q.map((a) => a[0])),
-    );
-    dy = clamp(
-      dy,
-      -Math.min(...q.map((a) => a[1])),
-      1 - Math.max(...q.map((a) => a[1])),
-    );
-    m.q = q.map((a) => [a[0] + dx, a[1] + dy]);
+    m.q = shiftMask(q, dx, dy, W, H, drag.i);
   }
   draw();
 });
 function pointerEnd(e) {
-  pointers.delete(e.pointerId);
+  if (!pointers.delete(e.pointerId)) return;
+  v.style.cursor = hitTest(pointerPos(e), e).cursor;
   if (pinch) {
     if (pointers.size < 2) {
       pinch = null;
@@ -627,20 +674,24 @@ async function detect() {
   await new Promise((r) => setTimeout(r, 30));
   if (token !== detectToken) return;
   try {
-    let m = detectMask(getSampler(), W, H, ++seq);
-    if (!m) {
+    const found = detectMasks(getSampler(), W, H, seq + 1);
+    if (!found.length) {
       status("未发现可靠车牌候选，请手动新增色块。", true);
       return;
     }
-    let c = current();
-    if (c?.source === "auto") {
-      m.id = c.id;
-      masks[masks.indexOf(c)] = m;
-    } else masks.push(m);
-    selected = m.id;
+    const added = found.filter(
+      (a) => !masks.some((m) => containsCenter(m.q, a.q)),
+    );
+    if (added.length) {
+      seq += found.length;
+      masks.push(...added);
+      selected = added[0].id;
+      snapshot();
+    }
     setTool("edit");
-    snapshot();
-    status("已定位车牌，请检查四角与颜色。");
+    status(
+      `识别到 ${found.length} 块车牌，新增 ${added.length} 个遮罩。请检查覆盖范围。`,
+    );
   } catch (e) {
     status("自动识别失败：" + e.message + "。请使用手动模式。", true);
   } finally {
@@ -838,6 +889,7 @@ $("pick").onclick = () => {
 $("add").onclick = $("add2").onclick = add;
 $("detect").onclick = detect;
 $("remove").onclick = () => {
+  activeCorner = -1;
   masks = masks.filter((a) => a.id !== selected);
   selected = masks.at(-1)?.id ?? null;
   snapshot();
@@ -967,16 +1019,14 @@ window.addEventListener("keydown", (e) => {
     }[e.key];
   if (m && d) {
     e.preventDefault();
-    let q = copy(m.q),
-      k = e.shiftKey ? 10 : 1;
-    q = q.map((a, i) =>
-      tool === "resize" || activeCorner === -1 || i === activeCorner
-        ? [
-            clamp(a[0] + (d[0] * k) / W, 0, 1),
-            clamp(a[1] + (d[1] * k) / H, 0, 1),
-          ]
-        : a,
-    );
+    const k = e.shiftKey ? 10 : 1,
+      dx = (d[0] * k) / W,
+      dy = (d[1] * k) / H;
+    let q = m.q.slice();
+    if (tool === "edit" && activeCorner !== -1) {
+      const [x, y] = q[activeCorner];
+      q[activeCorner] = [clamp(x + dx, 0, 1), clamp(y + dy, 0, 1)];
+    } else q = shiftMask(q, dx, dy, W, H);
     if (convex(q)) {
       m.q = q;
       snapshot();

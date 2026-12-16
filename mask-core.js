@@ -26,6 +26,36 @@ const PlateMask = (() => {
   function convex(q) {
     return q.every((p, i) => cross(p, q[(i + 1) % 4], q[(i + 2) % 4]) > 1e-8);
   }
+  function shiftMask(q, dx, dy, W, H, edge) {
+    const moving = edge === undefined ? [0, 1, 2, 3] : [edge, (edge + 1) % 4];
+    if (edge !== undefined) {
+      // Project the drag onto the edge normal in image pixels, even for tilted plates.
+      const p = pixels(q, W, H),
+        a = p[edge],
+        b = p[(edge + 1) % 4];
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const nx = (a[1] - b[1]) / length,
+        ny = (b[0] - a[0]) / length;
+      const depth =
+        Math.min(
+          cross(a, b, p[(edge + 2) % 4]),
+          cross(a, b, p[(edge + 3) % 4]),
+        ) / length;
+      const distance = Math.min(
+        dx * W * nx + dy * H * ny,
+        Math.max(0, depth - 4),
+      );
+      dx = (distance * nx) / W;
+      dy = (distance * ny) / H;
+    }
+    for (const i of moving) {
+      dx = clamp(dx, -q[i][0], 1 - q[i][0]);
+      dy = clamp(dy, -q[i][1], 1 - q[i][1]);
+    }
+    const out = q.slice();
+    for (const i of moving) out[i] = [q[i][0] + dx, q[i][1] + dy];
+    return convex(out) ? out : q;
+  }
   function inPoly(q, p) {
     return q.every((a, i) => cross(a, q[(i + 1) % q.length], p) >= -1e-6);
   }
@@ -126,7 +156,8 @@ const PlateMask = (() => {
         (Math.hypot(q[0][0] - q[3][0], q[0][1] - q[3][1]) +
           Math.hypot(q[1][0] - q[2][0], q[1][1] - q[2][1])) /
         2,
-      groups = [];
+      groups = [],
+      blueSamples = [];
     for (let i = 0; i < 4; i++) {
       let a = q[i],
         b = q[(i + 1) % 4],
@@ -142,7 +173,8 @@ const PlateMask = (() => {
           let c = getPixel(aSampler, x / W, y / H),
             [h, s, v] = hsv(c);
           if (h > 65 && h < 165 && s > 0.13 && v > 0.36) continue;
-          arr.push(c);
+          if (isBlue(...c)) blueSamples.push(c);
+          else arr.push(c);
         }
       let c = medianColor(arr);
       if (c) {
@@ -154,7 +186,8 @@ const PlateMask = (() => {
         groups.push({ c, i, spread });
       }
     }
-    if (!groups.length) return null;
+    if (!groups.length)
+      return blueSamples.length ? hex(medianColor(blueSamples)) : null;
     for (let a of groups) {
       a.score =
         groups.reduce(
@@ -169,7 +202,16 @@ const PlateMask = (() => {
     return hex(groups[0].c);
   }
 
-  // Green segmentation, morphological closing, connected components, convex hull and quadrilateral fitting.
+  function isBlue(r, g, b) {
+    return (
+      b >= 55 &&
+      b - r >= b * 0.38 &&
+      b - g >= b * 0.15 &&
+      r - g <= (b - g) * 0.25
+    );
+  }
+
+  // Color segmentation, morphological closing, connected components, convex hull and quadrilateral fitting.
   function morph(a, w, h, r, dilate) {
     let b = new Uint8Array(w * h),
       out = new Uint8Array(w * h);
@@ -237,7 +279,9 @@ const PlateMask = (() => {
     let k = q.reduce((j, a, i) => (a[0] + a[1] < q[j][0] + q[j][1] ? i : j), 0);
     return q.slice(k).concat(q.slice(0, k));
   }
-  function recoverPlateEdges(q, hp, a) {
+  function recoverPlateEdges(q, hp, a, plate) {
+    const blue = plate === "blue",
+      channel = blue ? 2 : 1;
     let { w, h, d } = a,
       short = Math.min(
         (Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]) +
@@ -273,12 +317,10 @@ const PlateMask = (() => {
       let bestScore = 0;
       // A fragmented corner can tilt a hull side. Fit each border against the
       // original pixels, allowing its endpoints to move by different amounts.
+      // On blue plates the white inner frame can be stronger than the outer edge.
+      const start = blue ? 0 : longEdge ? -Math.ceil(reach / 2) : -step;
       for (const tilt of [0, -0.06, 0.06, -0.12, 0.12, -0.24, 0.24]) {
-        for (
-          let off = longEdge ? -Math.ceil(reach / 2) : -step;
-          off <= reach;
-          off += step
-        ) {
+        for (let off = start; off <= reach; off += step) {
           const contrasts = [];
           for (let j = 1; j <= 15; j++) {
             const t = j / 16;
@@ -288,8 +330,12 @@ const PlateMask = (() => {
             const inside = pixel(x - normal[0] * probe, y - normal[1] * probe);
             const outside = pixel(x + normal[0] * probe, y + normal[1] * probe);
             if (!inside || !outside) continue;
-            const tint = inside[1] - inside[0];
-            const tintDrop = tint - (outside[1] - outside[0]);
+            if (blue && !isBlue(...inside)) {
+              contrasts.push(0);
+              continue;
+            }
+            const tint = inside[channel] - inside[0];
+            const tintDrop = tint - (outside[channel] - outside[0]);
             const contrast = Math.hypot(
               ...inside.map((v, k) => v - outside[k]),
             );
@@ -338,11 +384,13 @@ const PlateMask = (() => {
       ? out
       : expanded(q, Math.max(2, short * 0.1));
   }
-  function detectQuad(a) {
+  function detectCandidates(a) {
     const { w, h, d } = a,
       N = w * h,
-      raw = new Uint8Array(N);
-    let greens = 0;
+      green = new Uint8Array(N),
+      blue = new Uint8Array(N);
+    let greens = 0,
+      blues = 0;
     for (let i = 0, j = 0; i < N; i++, j += 4) {
       let r = d[j],
         g = d[j + 1],
@@ -350,9 +398,14 @@ const PlateMask = (() => {
         max = Math.max(r, g, b),
         min = Math.min(r, g, b),
         delta = max - min;
+      if (isBlue(r, g, b)) {
+        blue[i] = 1;
+        blues++;
+        continue;
+      }
       // Night lighting can leave the plate almost gray, with a small green bias.
       if (g >= 85 && g >= r + 3 && g >= b - 8 && delta <= 32) {
-        raw[i] = 1;
+        green[i] = 1;
         greens++;
         continue;
       }
@@ -372,20 +425,30 @@ const PlateMask = (() => {
             ? 60 * ((b - r) / delta + 2)
             : 60 * ((r - g) / delta + 4);
       if (hue >= 65 && hue <= 168) {
-        raw[i] = 1;
+        green[i] = 1;
         greens++;
       }
     }
-    if (greens < 20) return null;
+    const candidates = [];
+    if (greens >= 25) collectCandidates(green, w, h, "green", candidates);
+    if (blues >= 25) collectCandidates(blue, w, h, "blue", candidates);
+    return candidates.sort((a, b) => b.score - a.score);
+  }
+  function collectCandidates(raw, w, h, plate, candidates) {
+    // JPEG color blocks on bodywork can look like miniature plates.
+    const N = w * h,
+      minWidth = Math.max(12, Math.max(w, h) * 0.02);
     let base = clamp(Math.round(Math.max(w, h) / 420), 1, 5),
-      radii = [...new Set([base, base * 3, base * 6, base * 12])],
-      queue = new Int32Array(N),
-      candidates = [];
-    // Closing across multiple gap sizes reconnects green fragments interrupted by
+      radii = [0, base, base * 3, base * 6, base * 12],
+      queue = new Int32Array(N);
+    // Closing across multiple gap sizes reconnects fragments interrupted by
     // gray/black mosaic tiles, without using text recognition or a cloud model.
     for (let r of radii) {
-      let mask = morph(morph(raw, w, h, r, true), w, h, r, false);
-      for (let i = 0; i < N; i++) if (raw[i]) mask[i] = 1;
+      // Check the original components first so narrow gaps between plates survive.
+      let mask = r
+        ? morph(morph(raw, w, h, r, true), w, h, r, false)
+        : raw.slice();
+      if (r) for (let i = 0; i < N; i++) if (raw[i]) mask[i] = 1;
       for (let i = 0; i < N; i++) {
         if (!mask[i]) continue;
         let head = 0,
@@ -428,7 +491,7 @@ const PlateMask = (() => {
         if (
           nraw < 25 ||
           tail < 45 ||
-          bw < 12 ||
+          bw < minWidth ||
           bh < 5 ||
           tail > N * 0.16 ||
           bw / bh > 12 ||
@@ -464,32 +527,50 @@ const PlateMask = (() => {
           oppositeBalance < 0.42
         )
           continue;
-        // Prefer coherent long plate shapes and actual green support rather than a
-        // tiny, dense green fragment. Penalize large synthetic bridges.
-        let score =
+        // Prefer coherent long plate shapes with enough original pixels.
+        const targetRatio = plate === "blue" ? 3.15 : 2.9;
+        const score =
           (3 * ar) / ha +
           1.7 * Math.min(tail / ha, 1) +
-          1.9 * Math.exp(-Math.abs(Math.log(ratio / 2.9))) +
+          1.9 * Math.exp(-Math.abs(Math.log(ratio / targetRatio))) +
           0.45 * Math.min(3, Math.log1p(nraw / 40)) +
           2 * Math.log(oppositeBalance) +
           Math.log(rectangularity) +
           0.45 * Math.min(1, fill / 0.55) -
           0.5 * Math.max(0, 0.32 - fill) -
-          0.18 * Math.log2(r / base);
-        candidates.push({ q, hp, score });
+          0.18 * Math.log2(Math.max(1, r / base));
+        if (score >= 6.5) candidates.push({ q, hp, score, plate });
       }
     }
-    candidates.sort((a, b) => b.score - a.score);
+  }
 
-    for (let c of candidates.slice(0, 18)) {
-      if (c.score < 5.6) break;
-      let qp = recoverPlateEdges(c.q, c.hp, a).map((p) => [
-        clamp(p[0] / w, 0, 1),
-        clamp(p[1] / h, 0, 1),
+  function containsCenter(q, other) {
+    return inPoly(q, mid(mid(other[0], other[2]), mid(other[1], other[3])));
+  }
+
+  function detectMasks(sampler, width = sampler.w, height = sampler.h, id = 1) {
+    const { w, h } = sampler,
+      masks = [];
+    // The same plate often survives several closing radii. Keep its best fit.
+    for (const c of detectCandidates(sampler)) {
+      const rough = c.q.map(([x, y]) => [x / w, y / h]);
+      if (
+        masks.some(
+          (m) => containsCenter(m.q, rough) || containsCenter(rough, m.q),
+        )
+      )
+        continue;
+      const q = recoverPlateEdges(c.q, c.hp, sampler, c.plate).map(([x, y]) => [
+        clamp(x / w, 0, 1),
+        clamp(y / h, 0, 1),
       ]);
-      if (convex(qp)) return qp;
+      if (!convex(q)) continue;
+      const mask = newMask(q, sampler, width, height, id, "auto");
+      id++;
+      mask.plate = c.plate;
+      masks.push(mask);
     }
-    return null;
+    return masks;
   }
 
   function newMask(q, sampler, W, H, id, source = "manual") {
@@ -515,8 +596,7 @@ const PlateMask = (() => {
   }
 
   function detectMask(sampler, width = sampler.w, height = sampler.h, id = 1) {
-    const quad = detectQuad(sampler);
-    return quad ? newMask(quad, sampler, width, height, id, "auto") : null;
+    return detectMasks(sampler, width, height, id)[0] ?? null;
   }
 
   return {
@@ -529,10 +609,13 @@ const PlateMask = (() => {
     mid,
     convex,
     inPoly,
+    shiftMask,
     paint,
     getPixel,
     medianColor,
     sampleAround,
+    containsCenter,
+    detectMasks,
     detectMask,
     newMask,
   };
