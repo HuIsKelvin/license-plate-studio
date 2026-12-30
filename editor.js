@@ -234,7 +234,7 @@ function refresh() {
   $("detect").querySelector("span").textContent = busy ? "识别中…" : "自动识别";
   $("openExport").disabled = !img || !masks.length;
   $("export").disabled = exporting || $("openExport").disabled;
-  $("export").textContent = exporting ? "正在生成…" : "生成成片";
+  $("export").textContent = exporting ? "正在生成…" : "生成图片";
   if (m) {
     $("color").value = m.color;
     $("hex").value = m.color.toUpperCase();
@@ -320,10 +320,10 @@ function setTool(t) {
     b.setAttribute("aria-pressed", String(on));
   });
   $("hint").textContent = {
-    edit: "拖角调透视，拖边调宽高，拖中间移动",
-    resize: "拖角等比缩放，拖内部移动",
+    edit: "拖动遮罩。拉四角调透视，拉边调宽高",
+    resize: "拖动遮罩，拉住一角等比缩放",
     pan: "拖动画布，双指或滚轮缩放",
-    sample: "点击原图车身取色",
+    sample: "点车身，从原图取色",
   }[t];
   v.style.cursor = t === "pan" ? "grab" : "crosshair";
   draw();
@@ -514,10 +514,10 @@ function snapCorner(q, i) {
 function snapStatus(hit) {
   snapHit = hit;
   $("snapNote").textContent = hit
-    ? "已吸附 90° 直角"
+    ? "已吸附到 90°"
     : $("snap").checked
       ? "接近 90° 时自动吸附"
-      : "自由四边形模式";
+      : "已关闭直角吸附";
 }
 // Uniform image-space scaling about the opposite corner. Projection onto the
 // original diagonal avoids aspect-ratio drift and respects rotated/trapezoid masks.
@@ -725,7 +725,7 @@ async function detect() {
   try {
     const found = detectMasks(getSampler(), W, H, seq + 1);
     if (!found.length) {
-      status("没找到车牌，请手动添加遮罩。", true);
+      status("没找到车牌。请点「添加遮罩」。", true);
       return;
     }
     const added = found.filter(
@@ -742,7 +742,7 @@ async function detect() {
     else if (masks.length > added.length)
       status(`已添加 ${added.length} 个遮罩`);
   } catch (e) {
-    status("自动识别失败：" + e.message + "。请使用手动模式。", true);
+    status("自动识别失败：" + e.message + "。请点「添加遮罩」。", true);
   } finally {
     busy = false;
     refresh();
@@ -825,7 +825,7 @@ async function loadFile(f) {
         url = null;
       }
       if (token !== loadToken) return;
-      importStatus("正在尝试备用解码方式…");
+      importStatus("正在重新读取照片…");
       im = await imageFromURL(await readDataURL(f));
     }
     if (token !== loadToken) return;
@@ -844,7 +844,7 @@ async function loadFile(f) {
       let message =
         "导入失败：" +
         (e.message || "无法读取图片") +
-        "。请在 Safari/Chrome 中打开，或将 HEIC 转为 JPEG 后重试。";
+        "。请用 Safari 或 Chrome 打开网页。HEIC 照片可转成 JPEG 再试。";
       importStatus(message, true);
     }
   } finally {
@@ -900,14 +900,14 @@ $("file").addEventListener("click", (e) => {
 $("file").addEventListener("change", (e) => {
   const f = e.currentTarget.files && e.currentTarget.files[0];
   if (f) loadFile(f);
-  else importStatus("没有选择图片，可重新导入。");
+  else importStatus("未选择照片");
 });
-$("file").addEventListener("cancel", () =>
-  importStatus("已取消选择，可重新导入照片。"),
-);
+$("file").addEventListener("cancel", () => importStatus("已取消导入"));
 window.addEventListener("error", (e) =>
   importStatus(
-    "网页运行错误：" + e.message + "。请刷新或使用 Safari/Chrome 打开。",
+    "网页运行错误：" +
+      e.message +
+      "。请刷新页面，也可以换用 Safari 或 Chrome。",
     true,
   ),
 );
@@ -986,7 +986,7 @@ $("autoColor").onclick = () => {
     addSwatch(c);
     snapshot();
     status("已取色 " + c.toUpperCase());
-  } else status("没有可靠颜色，请用吸管。", true);
+  } else status("自动取色失败。点吸管，再点车身。", true);
 };
 $("style").onchange = (e) => {
   let m = current();
@@ -1113,7 +1113,7 @@ function clearExport() {
   $("openFile").removeAttribute("href");
   $("shareFile").hidden = true;
   $("exportStatus").textContent =
-    "请检查车牌是否遮全。照片只在本机处理，导出不保留原始 EXIF / GPS。";
+    "请确认车牌都已遮住。照片只在本机处理，导出时会去掉 EXIF 信息和 GPS 位置。";
 }
 function dataURLBlob(c, mime, quality) {
   let u = c.toDataURL(mime, quality);
@@ -1140,13 +1140,13 @@ function encodeCanvas(c, mime, quality) {
     function fallback(reason) {
       if (done) return;
       if (c.width * c.height > 12000000) {
-        finish(Error(reason + "；请尝试较小尺寸"));
+        finish(Error(reason));
         return;
       }
       try {
         finish(null, dataURLBlob(c, mime, quality));
       } catch (e) {
-        finish(Error(reason + "；备用编码失败：" + e.message));
+        finish(Error(reason + "。备用编码失败：" + e.message));
       }
     }
     timer = setTimeout(() => fallback("图片编码超时"), 12000);
@@ -1187,7 +1187,7 @@ async function renderExport(source, sw, sh, maskList, mime, quality, limit) {
     g.scale(ow / sw, oh / sh);
     maskList.forEach((m) => paint(g, m, sw, sh));
     g.restore();
-    $("exportStatus").textContent = "正在编码 " + ow + " × " + oh + " px…";
+    $("exportStatus").textContent = "正在生成图片 " + ow + " × " + oh + " px…";
     await waitPaint();
     let blob = await encodeCanvas(c, mime, quality);
     if (!blob.size) throw Error("生成了空文件");
@@ -1215,7 +1215,7 @@ $("export").onclick = async () => {
     limit = +$("exportSize").value;
   exporting = true;
   refresh();
-  $("exportStatus").textContent = "准备合成照片…";
+  $("exportStatus").textContent = "正在合并照片和遮罩…";
   try {
     await waitPaint();
     if (epoch !== exportEpoch) return;
@@ -1257,27 +1257,23 @@ $("export").onclick = async () => {
     }
     const share = $("shareFile");
     share.hidden = !shareData;
-    share.textContent = mobile ? "保存到相册" : "分享 / 存储";
+    share.textContent = mobile ? "保存到相册" : "分享或保存";
     share.classList.toggle("primary", mobile);
     a.hidden = mobile && !!shareData;
     if ($("output").open) (a.hidden ? share : a).focus();
-    $("openFile").textContent = mobile ? "打开图片长按保存" : "打开图片";
     $("exportStatus").textContent =
-      "已生成 " +
-      ow +
-      " × " +
-      oh +
-      " px · " +
-      (blob.size / 1048576).toFixed(2) +
+      `已生成 ${ow} × ${oh} px · ${(blob.size / 1048576).toFixed(2)} MB` +
       (mobile
         ? shareData
-          ? " MB。点「保存到相册」，在系统菜单中选择「存储图像」或相应的保存选项。"
-          : " MB。打开图片后长按，选择保存到相册。"
-        : " MB。可下载文件或打开图片。");
+          ? "。点「保存到相册」，在系统菜单里选「存储图像」或类似选项。"
+          : "。打开图片后，长按即可保存到相册。"
+        : "");
   } catch (e) {
     if (epoch === exportEpoch)
       $("exportStatus").textContent =
-        "导出失败：" + e.message + "。请选择长边 4096 或 2560 后重试。";
+        "导出失败：" +
+        e.message +
+        "。请调小输出尺寸再试，长边可选 4096 或 2560 像素。";
   } finally {
     exporting = false;
     refresh();
@@ -1290,8 +1286,7 @@ $("shareFile").onclick = async () => {
     await navigator.share(data);
   } catch (error) {
     if (error.name !== "AbortError" && shareData === data)
-      $("exportStatus").textContent =
-        "系统分享暂不可用，可打开图片后长按保存。";
+      $("exportStatus").textContent = "暂时无法分享。点「打开图片」后再保存。";
   }
 };
 

@@ -205,7 +205,7 @@
             请在 Safari 或 Chrome 中打开网页。
           </div>
           <div id="status" role="status"></div>
-          <div id="dropHint">松开以导入照片</div>
+          <div id="dropHint">松开导入照片</div>
         </div>
         <div class="bottom">
           <div class="actions tools" role="group" aria-label="画布工具">
@@ -311,10 +311,16 @@
                 role="group"
                 aria-label="遮罩编辑模式"
               >
-                <button data-tool="edit" title="拖角调整透视，拖边调整宽高">
+                <button
+                  data-tool="edit"
+                  title="拖动四角调整透视，拖动边上的方块调整宽高"
+                >
                   <svg><use href="#i-check" /></svg>自由调整
                 </button>
-                <button data-tool="resize" title="固定对角，等比例缩放">
+                <button
+                  data-tool="resize"
+                  title="拖动一个角等比缩放，对角保持不动"
+                >
                   <svg><use href="#i-check" /></svg>等比缩放
                 </button>
               </div>
@@ -422,7 +428,7 @@
               />
             </div>
             <div class="field">
-              <label for="edgeMode">边缘形态</label
+              <label for="edgeMode">边缘样式</label
               ><select id="edgeMode">
                 <option value="hard">硬边</option>
                 <option value="gaussian">高斯模糊</option>
@@ -492,15 +498,15 @@
         </select>
       </div>
       <p id="exportStatus" role="status"></p>
-      <button class="primary full" id="export">生成成片</button>
+      <button class="primary full" id="export">生成图片</button>
       <div id="exportActions" hidden>
-        <a id="downloadFile" class="primary" download>下载文件</a>
-        <button id="shareFile" hidden>分享 / 存储</button>
+        <a id="downloadFile" class="primary" download>下载图片</a>
+        <button id="shareFile" hidden>分享或保存</button>
         <a id="openFile" class="tonal" target="_blank" rel="noopener"
           >打开图片</a
         >
       </div>
-      <img id="savePreview" alt="已导出成片，可长按保存" />
+      <img id="savePreview" alt="导出后的照片，可长按保存" />
     </dialog>
     <dialog id="guide" aria-labelledby="guide-title">
       <div class="dialog-heading">
@@ -511,23 +517,21 @@
       </div>
       <h3>遮住车牌</h3>
       <p>
-        导入照片后会自动查找蓝牌和绿牌。漏掉的车牌可以手动添加遮罩。再次识别会保留已有遮罩。
+        导入照片后会自动识别蓝牌和绿牌。有遗漏就点「添加遮罩」。重新识别会保留已有遮罩。
       </p>
       <h3>调整位置</h3>
       <p>
-        点「聚焦」放大选中的遮罩。拖动中间移动遮罩，拖角调整透视，拖边上的方块调整宽高。
+        把遮罩拖到车牌上，点「聚焦」放大。选「自由调整」后，拉四角调透视，拉边上的方块调宽高。
       </p>
       <p class="keys">
-        按住 Shift 拖角可等比缩放，按住 Alt 可暂停吸附。方向键每次移动 1
-        像素，按住 Shift 移动 10 像素。
+        按住 Shift 拖动角点可等比缩放。按住 Alt 可暂停直角吸附。方向键每次移动 1
+        像素，配合 Shift 每次移动 10 像素。
       </p>
-      <p class="mobile">
-        再点一次底部选中的工具，可收起设置面板。双指缩放照片。
-      </p>
-      <h3>检查成片</h3>
+      <p class="mobile">双指缩放照片。再点当前工具可收起底部面板。</p>
+      <h3>导出前检查</h3>
       <p>
-        点「预览」检查每块车牌是否完全遮住。照片只在本机处理，导出不保留原始
-        EXIF / GPS。
+        点「预览」，检查每块车牌是否遮严。照片只在本机处理，导出的图片不含原图的
+        EXIF 信息和 GPS 位置。
       </p>
       <button class="tonal full" id="demo">打开示例照片</button>
     </dialog>
