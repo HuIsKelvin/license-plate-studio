@@ -45,7 +45,6 @@ let img = null,
   pointers = new Map(),
   pinch = null,
   seq = 0,
-  sampleTarget = 1,
   loadToken = 0,
   detectToken = 0,
   busy = false,
@@ -55,10 +54,25 @@ let img = null,
   shareData = null,
   exportEpoch = 0,
   snapHit = false;
-const status = (t, w = false) => {
-  $("status").textContent = t;
-  $("status").className = "status" + (w ? " warn" : "");
-};
+const notices = new Map();
+function notify(id, text, warning = false) {
+  const el = $(id);
+  clearTimeout(notices.get(id));
+  el.classList.toggle("warn", warning);
+  el.textContent = text;
+  if (!text) return;
+  notices.set(
+    id,
+    setTimeout(
+      () => {
+        el.textContent = "";
+      },
+      warning ? 6000 : 2400,
+    ),
+  );
+}
+const status = (text, warning) => notify("status", text, warning);
+const importStatus = (text, warning) => notify("importStatus", text, warning);
 const current = () => masks.find((m) => m.id === selected);
 const scale = () => Math.min(cw / W, ch / H) * zoom;
 const offset = () => [(cw - W * scale()) / 2 + tx, (ch - H * scale()) / 2 + ty];
@@ -106,9 +120,9 @@ function draw() {
     for (let m of masks) {
       let q = m.q.map(toScreen);
       path(ctx, q);
-      ctx.strokeStyle = m.id === selected ? "#7db5ff" : "#b0e5c8";
+      ctx.strokeStyle = m.id === selected ? "#125f53" : "#d5fff5";
       ctx.lineWidth = 1.5;
-      ctx.setLineDash([5, 4]);
+      if (m.id !== selected) ctx.setLineDash([5, 4]);
       ctx.stroke();
       ctx.setLineDash([]);
       if (m.id === selected && (tool === "edit" || tool === "resize")) {
@@ -117,7 +131,7 @@ function draw() {
           p: [a, b],
         } of edgeHandles(q)) {
           ctx.fillStyle =
-            drag?.type === "edge" && drag.i === i ? "#ffd29a" : "#244b80";
+            drag?.type === "edge" && drag.i === i ? "#a8e9db" : "#125f53";
           ctx.fillRect(a - 4, b - 4, 8, 8);
           ctx.strokeStyle = "#fff";
           ctx.strokeRect(a - 4, b - 4, 8, 8);
@@ -129,13 +143,7 @@ function draw() {
             ctx.rect(a - r, b - r, r * 2, r * 2);
           } else ctx.arc(a, b, r, 0, Math.PI * 2);
           ctx.fillStyle =
-            i === activeCorner
-              ? snapHit
-                ? "#a8dfbf"
-                : "#ffd29a"
-              : tool === "resize"
-                ? "#78cba2"
-                : "#6ba5f8";
+            i === activeCorner ? (snapHit ? "#a8e9db" : "#123a32") : "#146b5d";
           ctx.fill();
           ctx.strokeStyle = "#fff";
           ctx.lineWidth = 1.5;
@@ -147,8 +155,15 @@ function draw() {
 }
 function resize() {
   let r = v.getBoundingClientRect();
+  // Preserve the image point under the center across rotation and drawer resizing.
+  const oldScale = img && cw && ch ? scale() : 0;
   cw = r.width;
   ch = r.height;
+  if (oldScale && cw && ch) {
+    const factor = scale() / oldScale;
+    tx *= factor;
+    ty *= factor;
+  }
   dpr = Math.min(window.devicePixelRatio || 1, 2);
   v.width = Math.round(cw * dpr);
   v.height = Math.round(ch * dpr);
@@ -159,27 +174,46 @@ if (typeof ResizeObserver !== "undefined")
 else window.addEventListener("resize", resize);
 function refresh() {
   let m = current();
-  $("masks").replaceChildren();
-  masks.forEach((a, i) => {
-    let b = document.createElement("button");
-    b.textContent =
-      i +
-      1 +
-      " · " +
-      (a.plate === "blue" ? "蓝牌" : a.plate === "green" ? "绿牌" : "手动");
-    b.setAttribute("aria-pressed", String(a.id === selected));
-    b.className = a.id === selected ? "active" : "";
-    b.onclick = () => {
-      selected = a.id;
-      setTool(geometryTool);
-      refresh();
-    };
-    $("masks").append(b);
-  });
+  $("count").textContent = masks.length;
+  const list = $("masks");
+  if (!masks.length) list.textContent = busy ? "正在识别…" : "暂无遮罩";
+  else {
+    if (!list.childElementCount) list.replaceChildren();
+    while (list.childElementCount > masks.length) list.lastChild.remove();
+    masks.forEach((a, i) => {
+      let b = list.children[i];
+      if (!b) {
+        b = $("maskEntry").content.firstElementChild.cloneNode(true);
+        list.append(b);
+      }
+      const on = a.id === selected;
+      b.querySelector(".name").textContent = "遮罩 " + (i + 1);
+      b.querySelector(".type").textContent =
+        a.plate === "blue" ? "蓝牌" : a.plate === "green" ? "绿牌" : "手动";
+      b.querySelector(".plate").style.background =
+        a.style === "gradient"
+          ? `linear-gradient(${a.dir === "horizontal" ? "to right" : "to bottom"}, ${a.color}, ${a.color2})`
+          : a.color;
+      b.setAttribute("aria-pressed", String(on));
+      b.classList.toggle("active", on);
+      b.onclick = () => {
+        selected = a.id;
+        setTool(geometryTool);
+        refresh();
+      };
+    });
+  }
+  for (const b of $("swatches").children) {
+    b.disabled = !m;
+    b.setAttribute("aria-pressed", String(b.title === m?.color));
+  }
+  for (const b of document.querySelectorAll(
+    '[data-tool="sample"], .shape-tools button',
+  ))
+    b.disabled = !m;
   for (let id of [
     "remove",
     "autoColor",
-    "pick",
     "color",
     "hex",
     "style",
@@ -190,14 +224,17 @@ function refresh() {
     "edgeMode",
     "feather",
     "resetShape",
-    "center",
     "focusMask",
   ])
     $(id).disabled = !m;
   $("undo").disabled = hi <= 0;
   $("redo").disabled = hi >= history.length - 1;
   $("detect").disabled = !img || busy;
-  $("export").disabled = exporting || !img || !masks.length;
+  $("detect").setAttribute("aria-busy", String(busy));
+  $("detect").querySelector("span").textContent = busy ? "识别中…" : "自动识别";
+  $("openExport").disabled = !img || !masks.length;
+  $("export").disabled = exporting || $("openExport").disabled;
+  $("export").textContent = exporting ? "正在生成…" : "生成成片";
   if (m) {
     $("color").value = m.color;
     $("hex").value = m.color.toUpperCase();
@@ -206,12 +243,15 @@ function refresh() {
     $("style").value = m.style;
     $("dir").value = m.dir;
     $("padding").value = m.pad;
+    updateTrack($("padding"));
     $("padLabel").textContent = m.pad;
     $("edgeMode").value = m.edgeMode || "hard";
     $("feather").value = m.feather ?? 12;
+    updateTrack($("feather"));
     $("featherLabel").textContent = m.feather ?? 12;
     $("gradOptions").hidden = m.style !== "gradient";
   } else $("gradOptions").hidden = true;
+  $("hint").hidden = !m || original || clean;
   $("featherRow").hidden = !m || m.edgeMode !== "gaussian";
   draw();
 }
@@ -231,7 +271,7 @@ function restore(i) {
   hi = i;
   masks = copy(history[i].masks);
   selected = history[i].selected;
-  activeCorner = -1;
+  setTool(geometryTool);
   refresh();
 }
 function fit() {
@@ -240,8 +280,19 @@ function fit() {
   zoomUI();
   draw();
 }
+function updateTrack(input) {
+  const percent = ((input.value - input.min) / (input.max - input.min)) * 100;
+  input.style.setProperty("--position", percent + "%");
+}
+for (const input of document.querySelectorAll('input[type="range"]')) {
+  updateTrack(input);
+  input.addEventListener("input", () => updateTrack(input));
+}
 function zoomUI() {
+  $("minus").disabled = zoom <= 1;
+  $("plus").disabled = zoom >= 12;
   $("zoom").value = zoom;
+  updateTrack($("zoom"));
   $("zoomLabel").textContent = Math.round(zoom * 100) + "%";
 }
 function zoomAt(z, x = cw / 2, y = ch / 2) {
@@ -262,17 +313,16 @@ function setTool(t) {
   snapStatus(false);
   original = false;
   clean = false;
-  $("original").classList.remove("active");
-  $("clean").classList.remove("active");
+  updatePreview();
   document.querySelectorAll("[data-tool]").forEach((b) => {
     let on = b.dataset.tool === t;
     b.classList.toggle("active", on);
     b.setAttribute("aria-pressed", String(on));
   });
   $("hint").textContent = {
-    edit: "拖角调透视，拖边调宽高，拖内部移动",
+    edit: "拖角调透视，拖边调宽高，拖中间移动",
     resize: "拖角等比缩放，拖内部移动",
-    pan: "拖动画布；双指或滚轮缩放",
+    pan: "拖动画布，双指或滚轮缩放",
     sample: "点击原图车身取色",
   }[t];
   v.style.cursor = t === "pan" ? "grab" : "crosshair";
@@ -301,7 +351,7 @@ function add() {
   selected = m.id;
   setTool("resize");
   snapshot();
-  status("已新增色块，可等比缩放或切换自由调整。");
+  $("masks").querySelector(".active").scrollIntoView({ block: "nearest" });
 }
 let sampler = null;
 function getSampler() {
@@ -327,12 +377,11 @@ function pickAt(x, y) {
       arr.push(getPixel(a, p[0] + dx / a.w, p[1] + dy / a.h));
   let col = hex(medianColor(arr));
   let m = current();
-  if (sampleTarget === 2) m.color2 = col;
-  else m.color = col;
+  m.color = col;
   addSwatch(col);
   snapshot();
   setTool(geometryTool);
-  status("已从原图采样 " + col.toUpperCase());
+  status("");
 }
 const palette = [
   "#919da9",
@@ -352,7 +401,7 @@ function renderSwatches() {
   palette.forEach((c) => {
     let b = document.createElement("button");
     b.className = "swatch";
-    b.style.background = c;
+    b.style.setProperty("--color", c);
     b.title = c;
     b.setAttribute("aria-label", c);
     b.onclick = () => {
@@ -379,7 +428,7 @@ function loupe(p) {
   mag.translate(-x, -y);
   mag.drawImage(img, 0, 0, W, H);
   mag.restore();
-  mag.strokeStyle = "#7db5ff";
+  mag.strokeStyle = "#8ad7c5";
   mag.lineWidth = 2;
   mag.beginPath();
   mag.moveTo(0, 100);
@@ -389,6 +438,7 @@ function loupe(p) {
   mag.stroke();
   mag.strokeStyle = "#fff";
   mag.strokeRect(94, 94, 12, 12);
+  $("loupe").classList.toggle("left", toScreen(p)[0] > cw / 2);
   $("loupe").style.display = "block";
 }
 function hideLoupe() {
@@ -466,7 +516,7 @@ function snapStatus(hit) {
   $("snapNote").textContent = hit
     ? "已吸附 90° 直角"
     : $("snap").checked
-      ? "接近直角时吸附；透视调整可关闭。"
+      ? "接近 90° 时自动吸附"
       : "自由四边形模式";
 }
 // Uniform image-space scaling about the opposite corner. Projection onto the
@@ -670,13 +720,12 @@ async function detect() {
   let token = ++detectToken;
   busy = true;
   refresh();
-  status("正在识别车牌…");
   await new Promise((r) => setTimeout(r, 30));
   if (token !== detectToken) return;
   try {
     const found = detectMasks(getSampler(), W, H, seq + 1);
     if (!found.length) {
-      status("未发现可靠车牌候选，请手动新增色块。", true);
+      status("没找到车牌，请手动添加遮罩。", true);
       return;
     }
     const added = found.filter(
@@ -689,9 +738,9 @@ async function detect() {
       snapshot();
     }
     setTool("edit");
-    status(
-      `识别到 ${found.length} 块车牌，新增 ${added.length} 个遮罩。请检查覆盖范围。`,
-    );
+    if (!added.length) status("没有找到新车牌");
+    else if (masks.length > added.length)
+      status(`已添加 ${added.length} 个遮罩`);
   } catch (e) {
     status("自动识别失败：" + e.message + "。请使用手动模式。", true);
   } finally {
@@ -699,10 +748,17 @@ async function detect() {
     refresh();
   }
 }
-function setImage(source, n) {
+function setImage(source, n, filename) {
   clearExport();
   detectToken++;
   busy = false;
+  $("filename").textContent = filename;
+  $("filename").title = filename;
+  status("");
+  selectPanel(panelTabs[0]);
+  document
+    .querySelector("#mask .panel-toggle")
+    .setAttribute("aria-expanded", "true");
   img = source;
   W = source.naturalWidth || source.width;
   H = source.naturalHeight || source.height;
@@ -717,13 +773,6 @@ function setImage(source, n) {
   fit();
   snapshot();
   $("info").textContent = W + " × " + H + " px";
-  $("exportStatus").textContent = "不上传照片，导出不保留原始 EXIF / GPS。";
-  status("照片已加载，自动识别或手动新增色块。");
-  refresh();
-}
-function importStatus(t, w = false) {
-  $("importStatus").textContent = t;
-  $("importStatus").className = w ? "warn" : "";
 }
 function releaseActiveURL() {
   if (activeImageURL) {
@@ -780,11 +829,11 @@ async function loadFile(f) {
       im = await imageFromURL(await readDataURL(f));
     }
     if (token !== loadToken) return;
-    setImage(im, (f.name || "photo").replace(/\.[^.]+$/, ""));
+    setImage(im, (f.name || "photo").replace(/\.[^.]+$/, ""), f.name || "照片");
     releaseActiveURL();
     activeImageURL = url;
     keep = true;
-    importStatus("已导入 " + f.name + " · " + W + " × " + H + " px");
+    importStatus("");
     requestAnimationFrame(() =>
       setTimeout(() => {
         if (token === loadToken) detect();
@@ -797,7 +846,6 @@ async function loadFile(f) {
         (e.message || "无法读取图片") +
         "。请在 Safari/Chrome 中打开，或将 HEIC 转为 JPEG 后重试。";
       importStatus(message, true);
-      status(message, true);
     }
   } finally {
     if (url && !keep) URL.revokeObjectURL(url);
@@ -811,8 +859,8 @@ async function demo() {
   try {
     let im = await imageFromURL(DEMO_IMAGE);
     if (token !== loadToken) return;
-    setImage(im, "plate-demo");
-    importStatus("已打开示例。点击「导入照片」选择相册图片。");
+    setImage(im, "plate-demo", "示例照片");
+    importStatus("");
     detect();
   } catch (e) {
     if (token === loadToken) importStatus("示例加载失败，请导入照片。", true);
@@ -863,7 +911,15 @@ window.addEventListener("error", (e) =>
     true,
   ),
 );
-$("demo").onclick = demo;
+$("demo").onclick = () => {
+  $("guide").close();
+  demo();
+};
+$("help").onclick = () => $("guide").showModal();
+$("openExport").onclick = () => $("output").showModal();
+for (const close of document.querySelectorAll(".close")) {
+  close.onclick = () => close.closest("dialog").close();
+}
 let drop = $("stage");
 drop.ondragover = (e) => {
   e.preventDefault();
@@ -878,18 +934,17 @@ drop.ondrop = (e) => {
 document.querySelectorAll("[data-tool]").forEach(
   (b) =>
     (b.onclick = () => {
-      if (b.dataset.tool === "sample") sampleTarget = 1;
-      setTool(b.dataset.tool);
+      const next = b.dataset.tool;
+      const cancel = (next === "sample" || next === "pan") && next === tool;
+      setTool(cancel ? geometryTool : next);
+      status(tool === "sample" ? "点照片取色，再点吸管取消" : "");
     }),
 );
-$("pick").onclick = () => {
-  sampleTarget = 1;
-  setTool("sample");
-};
-$("add").onclick = $("add2").onclick = add;
+$("add").onclick = add;
 $("detect").onclick = detect;
 $("remove").onclick = () => {
   activeCorner = -1;
+  setTool(geometryTool);
   masks = masks.filter((a) => a.id !== selected);
   selected = masks.at(-1)?.id ?? null;
   snapshot();
@@ -900,18 +955,26 @@ $("fit").onclick = fit;
 $("zoom").oninput = (e) => zoomAt(+e.target.value);
 $("plus").onclick = () => zoomAt(zoom * 1.35);
 $("minus").onclick = () => zoomAt(zoom / 1.35);
+function updatePreview() {
+  $("hint").hidden = !current() || original || clean;
+  for (const [id, active] of [
+    ["original", original],
+    ["clean", clean],
+  ]) {
+    $(id).classList.toggle("active", active);
+    $(id).setAttribute("aria-pressed", String(active));
+  }
+}
 $("original").onclick = () => {
   original = !original;
   clean = false;
-  $("original").classList.toggle("active", original);
-  $("clean").classList.remove("active");
+  updatePreview();
   draw();
 };
 $("clean").onclick = () => {
   clean = !clean;
   original = false;
-  $("clean").classList.toggle("active", clean);
-  $("original").classList.remove("active");
+  updatePreview();
   draw();
 };
 $("autoColor").onclick = () => {
@@ -922,7 +985,7 @@ $("autoColor").onclick = () => {
     m.color2 = darken(c);
     addSwatch(c);
     snapshot();
-    status("已取色 " + c.toUpperCase() + "，可手动修正。");
+    status("已取色 " + c.toUpperCase());
   } else status("没有可靠颜色，请用吸管。", true);
 };
 $("style").onchange = (e) => {
@@ -975,7 +1038,7 @@ $("resetShape").onclick = () => {
     snapshot();
   }
 };
-$("focusMask").onclick = $("center").onclick = () => {
+$("focusMask").onclick = () => {
   let m = current();
   if (!m) return;
   let q = m.q,
@@ -1003,6 +1066,8 @@ $("format").onchange = (e) =>
   ($("qualityRow").style.display =
     e.target.value === "image/png" ? "none" : "flex");
 window.addEventListener("keydown", (e) => {
+  if (document.querySelector("dialog[open]")) return;
+  if (e.key === "Escape") setTool(geometryTool);
   if (["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement?.tagName))
     return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
@@ -1040,13 +1105,15 @@ function clearExport() {
     exportURL = null;
   }
   shareData = null;
+  $("export").hidden = false;
   $("exportActions").hidden = true;
   $("savePreview").removeAttribute("src");
   $("savePreview").classList.remove("visible");
   $("downloadFile").removeAttribute("href");
   $("openFile").removeAttribute("href");
   $("shareFile").hidden = true;
-  $("exportStatus").textContent = "不上传照片，导出不保留原始 EXIF / GPS。";
+  $("exportStatus").textContent =
+    "请检查车牌是否遮全。照片只在本机处理，导出不保留原始 EXIF / GPS。";
 }
 function dataURLBlob(c, mime, quality) {
   let u = c.toDataURL(mime, quality);
@@ -1172,6 +1239,7 @@ $("export").onclick = async () => {
     $("openFile").href = exportURL;
     $("savePreview").src = exportURL;
     $("savePreview").classList.add("visible");
+    $("export").hidden = true;
     $("exportActions").hidden = false;
     const mobile =
       matchMedia("(pointer: coarse)").matches ||
@@ -1191,7 +1259,8 @@ $("export").onclick = async () => {
     share.hidden = !shareData;
     share.textContent = mobile ? "保存到相册" : "分享 / 存储";
     share.classList.toggle("primary", mobile);
-    a.hidden = mobile;
+    a.hidden = mobile && !!shareData;
+    if ($("output").open) (a.hidden ? share : a).focus();
     $("openFile").textContent = mobile ? "打开图片长按保存" : "打开图片";
     $("exportStatus").textContent =
       "已生成 " +
@@ -1226,22 +1295,21 @@ $("shareFile").onclick = async () => {
   }
 };
 
-resize();
-demo();
-
 const panelTabs = document.querySelectorAll(".mobile-tabs button");
+function selectPanel(active) {
+  document.querySelector(".layout").classList.toggle("collapsed", !active);
+  for (const tab of panelTabs) {
+    tab.setAttribute("aria-expanded", String(tab === active));
+    $(tab.getAttribute("aria-controls")).classList.toggle(
+      "selected-panel",
+      tab === active,
+    );
+  }
+  document.querySelector(".panel").scrollTop = 0;
+}
 for (const tab of panelTabs) {
-  tab.onclick = () => {
-    for (const button of panelTabs) {
-      const selected = button === tab;
-      button.setAttribute("aria-pressed", String(selected));
-      $(button.getAttribute("aria-controls")).classList.toggle(
-        "selected-panel",
-        selected,
-      );
-    }
-    document.querySelector(".panel").scrollTop = 0;
-  };
+  tab.onclick = () =>
+    selectPanel(tab.getAttribute("aria-expanded") === "true" ? null : tab);
 }
 
 for (const toggle of document.querySelectorAll(".panel-toggle")) {
@@ -1250,3 +1318,6 @@ for (const toggle of document.querySelectorAll(".panel-toggle")) {
     toggle.setAttribute("aria-expanded", String(!expanded));
   };
 }
+
+resize();
+demo();
